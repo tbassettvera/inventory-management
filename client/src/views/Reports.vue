@@ -248,7 +248,7 @@ export default {
           row.change = sign + formatMoney(Math.abs(diff))
           row.changeClass = diff > 0 ? 'positive-change' : diff < 0 ? 'negative-change' : ''
           if (previous === 0) {
-            row.growth = '-'
+            row.growth = t('common.notAvailable')
           } else {
             const rate = (diff / previous) * 100
             row.growth = (rate > 0 ? '+' : '') + rate.toFixed(1) + '%'

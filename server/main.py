@@ -2,7 +2,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
-from typing import List, Optional
+from typing import List, Literal, Optional
 import threading
 from datetime import date, datetime, timedelta
 from pydantic import BaseModel, Field
@@ -171,6 +171,24 @@ restock_orders: list = []
 # Sync endpoints run in a thread pool; guard id assignment + append so two
 # concurrent POSTs can't read the same length and get duplicate ids.
 restock_orders_lock = threading.Lock()
+
+class Task(BaseModel):
+    id: str
+    title: str
+    priority: Literal["high", "medium", "low"]
+    dueDate: str
+    status: Literal["pending", "completed"]
+
+class CreateTaskRequest(BaseModel):
+    title: str = Field(min_length=1, max_length=200)
+    priority: Literal["high", "medium", "low"] = "medium"
+    dueDate: date
+
+# User-created tasks. In memory only, like restock orders. Ids are prefixed
+# strings so they never collide with the numeric ids of the client's demo tasks.
+tasks: list = []
+tasks_lock = threading.Lock()
+_next_task_id = 1
 
 # API endpoints
 @app.get("/")
@@ -353,6 +371,52 @@ def get_monthly_trends(
         data['revenue'] = round(data['revenue'], 2)
     result.sort(key=lambda x: x['month'])
     return result
+
+@app.get("/api/tasks", response_model=List[Task])
+def get_tasks():
+    """Get user-created tasks, newest first"""
+    return list(reversed(tasks))
+
+@app.post("/api/tasks", response_model=Task, status_code=201)
+def create_task(request: CreateTaskRequest):
+    """Create a task"""
+    global _next_task_id
+    title = request.title.strip()
+    if not title:
+        raise HTTPException(status_code=400, detail="Task title is required")
+    with tasks_lock:
+        task = {
+            "id": f"task-{_next_task_id}",
+            "title": title,
+            "priority": request.priority,
+            "dueDate": request.dueDate.isoformat(),
+            "status": "pending",
+        }
+        _next_task_id += 1
+        tasks.append(task)
+    return task
+
+def _find_task(task_id: str) -> dict:
+    task = next((t for t in tasks if t["id"] == task_id), None)
+    if task is None:
+        raise HTTPException(status_code=404, detail=f"Task {task_id} not found")
+    return task
+
+@app.patch("/api/tasks/{task_id}", response_model=Task)
+def toggle_task(task_id: str):
+    """Toggle a task between pending and completed"""
+    with tasks_lock:
+        task = _find_task(task_id)
+        task["status"] = "completed" if task["status"] == "pending" else "pending"
+        return task
+
+@app.delete("/api/tasks/{task_id}")
+def delete_task(task_id: str):
+    """Delete a task"""
+    with tasks_lock:
+        task = _find_task(task_id)
+        tasks.remove(task)
+    return {"message": "Task deleted", "id": task_id}
 
 @app.get("/api/restock-orders", response_model=List[RestockOrder])
 def get_restock_orders():
