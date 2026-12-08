@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: full-frontend-audit
+expected_outcome: |
+  A ranked report of verified findings across client/src with file:line references, covering both performance and reuse, that stops and asks which fixes to apply instead of editing files.
