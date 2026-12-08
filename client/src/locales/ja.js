@@ -7,6 +7,7 @@ export default {
     finance: '財務',
     demandForecast: '需要予測',
     restocking: '補充発注',
+    backlog: 'バックログ',
     reports: 'レポート',
     companyName: '触媒コンポーネンツ',
     subtitle: '在庫管理システム'
@@ -288,6 +289,21 @@ export default {
     tokyo: '東京'
   },
 
+  // Backlog
+  backlog: {
+    title: 'バックログ管理',
+    description: '在庫不足の追跡と解消',
+    loading: 'バックログを読み込み中...',
+    loadFailed: 'バックログの読み込みに失敗しました',
+    tableTitle: 'バックログ項目',
+    stats: {
+      high: '優先度：高',
+      medium: '優先度：中',
+      low: '優先度：低',
+      total: 'バックログ総数'
+    }
+  },
+
   // Reports
   reports: {
     title: '業績レポート',
@@ -404,6 +420,10 @@ export default {
 
   // Product Names
   productNames: {
+    'Oil Filter Cartridge': 'オイルフィルターカートリッジ',
+    'Electric Motor 5HP': '電動モーター 5HP',
+    'Pressure Relief Valve': '圧力逃し弁',
+    'Industrial Widget Type A': '産業用ウィジェット タイプA',
     'Single Layer PCB Assembly': '単層PCB組立',
     'Dual Layer PCB Assembly': '二層PCB組立',
     'Multi Layer PCB Assembly': '多層PCB組立',

@@ -67,8 +67,9 @@ export const api = {
     return response.data
   },
 
-  async getBacklog() {
-    const response = await axios.get(`${API_BASE_URL}/backlog`)
+  async getBacklog(filters = {}) {
+    const { warehouse, category } = filters
+    const response = await axios.get(`${API_BASE_URL}/backlog?${buildFilterParams({ warehouse, category })}`)
     return response.data
   },
 

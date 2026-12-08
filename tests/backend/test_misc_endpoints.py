@@ -252,3 +252,50 @@ class TestRootEndpoint:
         assert "version" in data
         assert isinstance(data["message"], str)
         assert isinstance(data["version"], str)
+
+
+class TestBacklogFilters:
+    """Test suite for backlog warehouse/category filtering."""
+
+    def test_backlog_items_have_location_fields(self, client):
+        """Test that backlog items carry warehouse and category."""
+        for item in client.get("/api/backlog").json():
+            assert item["warehouse"] in ["San Francisco", "London", "Tokyo"]
+            assert isinstance(item["category"], str) and item["category"]
+
+    def test_get_backlog_by_warehouse(self, client):
+        """Test filtering backlog by warehouse."""
+        data = client.get("/api/backlog?warehouse=Tokyo").json()
+        assert len(data) > 0
+        for item in data:
+            assert item["warehouse"] == "Tokyo"
+
+    def test_get_backlog_by_category_case_insensitive(self, client):
+        """Test filtering backlog by category as the filter bar sends it (lowercase)."""
+        data = client.get("/api/backlog?category=actuators").json()
+        assert len(data) > 0
+        for item in data:
+            assert item["category"].lower() == "actuators"
+
+    def test_get_backlog_multiple_filters(self, client):
+        """Test combining warehouse and category filters."""
+        data = client.get("/api/backlog?warehouse=San Francisco&category=controllers").json()
+        for item in data:
+            assert item["warehouse"] == "San Francisco"
+            assert item["category"].lower() == "controllers"
+
+    def test_get_backlog_no_match(self, client):
+        """Test that a filter matching nothing returns an empty list."""
+        assert client.get("/api/backlog?category=sensors").json() == []
+
+    def test_get_backlog_all_is_unfiltered(self, client):
+        """Test that 'all' returns every backlog item."""
+        everything = client.get("/api/backlog").json()
+        assert client.get("/api/backlog?warehouse=all&category=all").json() == everything
+
+    def test_dashboard_backlog_count_respects_filters(self, client):
+        """Test that the dashboard backlog count matches the filtered backlog list."""
+        for query in ["", "warehouse=Tokyo", "category=actuators", "warehouse=London&category=sensors"]:
+            backlog = client.get(f"/api/backlog?{query}").json()
+            summary = client.get(f"/api/dashboard/summary?{query}").json()
+            assert summary["total_backlog_items"] == len(backlog)
