@@ -304,6 +304,36 @@ export default {
     }
   },
 
+  // Purchase Orders
+  purchaseOrder: {
+    actions: 'Actions',
+    create: 'Create PO',
+    view: 'View PO',
+    createTitle: 'Create Purchase Order',
+    viewTitle: 'Purchase Order',
+    poNumber: 'PO Number',
+    backlogItem: 'Backlog Item',
+    shortage: 'Shortage: {units} units',
+    supplier: 'Supplier',
+    supplierPlaceholder: 'Supplier name',
+    quantity: 'Quantity',
+    unitCost: 'Unit Cost (USD)',
+    totalCost: 'Total Cost',
+    expectedDelivery: 'Expected Delivery',
+    notes: 'Notes',
+    notesPlaceholder: 'Optional',
+    status: 'Status',
+    createdDate: 'Created',
+    submit: 'Create Purchase Order',
+    submitting: 'Creating...',
+    loading: 'Loading purchase order...',
+    loadFailed: 'Failed to load purchase order',
+    createFailed: 'Failed to create purchase order',
+    statuses: {
+      pending: 'Pending'
+    }
+  },
+
   // Reports
   reports: {
     title: 'Performance Reports',
