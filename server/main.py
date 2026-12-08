@@ -115,6 +115,7 @@ class BacklogItem(BaseModel):
     days_delayed: int
     priority: str
     has_purchase_order: Optional[bool] = False
+    purchase_order_id: Optional[str] = None
 
 class PurchaseOrder(BaseModel):
     id: str
@@ -129,11 +130,15 @@ class PurchaseOrder(BaseModel):
 
 class CreatePurchaseOrderRequest(BaseModel):
     backlog_item_id: str
-    supplier_name: str
-    quantity: int
-    unit_cost: float
-    expected_delivery_date: str
-    notes: Optional[str] = None
+    supplier_name: str = Field(min_length=1, max_length=200)
+    quantity: int = Field(gt=0, le=1_000_000)
+    unit_cost: float = Field(gt=0, le=1_000_000, allow_inf_nan=False)
+    expected_delivery_date: date
+    notes: Optional[str] = Field(default=None, max_length=1000)
+
+# Guard id assignment and the one-PO-per-backlog-item check against
+# concurrent POSTs (sync endpoints run in a thread pool).
+purchase_orders_lock = threading.Lock()
 
 # Upper bound per line so a typo can't produce an absurd total_cost.
 MAX_RESTOCK_QUANTITY = 1_000_000
@@ -248,9 +253,10 @@ def get_backlog(
     result = []
     for item in apply_filters(backlog_items, warehouse, category):
         item_dict = dict(item)
-        # Check if this backlog item has a purchase order
-        has_po = any(po["backlog_item_id"] == item["id"] for po in purchase_orders)
-        item_dict["has_purchase_order"] = has_po
+        # Attach the purchase order id, if one has been raised for this item
+        po = next((po for po in purchase_orders if po["backlog_item_id"] == item["id"]), None)
+        item_dict["has_purchase_order"] = po is not None
+        item_dict["purchase_order_id"] = po["id"] if po else None
         result.append(item_dict)
     return result
 
@@ -376,6 +382,42 @@ def get_monthly_trends(
         data['revenue'] = round(data['revenue'], 2)
     result.sort(key=lambda x: x['month'])
     return result
+
+@app.post("/api/purchase-orders", response_model=PurchaseOrder, status_code=201)
+def create_purchase_order(request: CreatePurchaseOrderRequest):
+    """Raise a purchase order for a backlog item (one per item)"""
+    supplier = request.supplier_name.strip()
+    if not supplier:
+        raise HTTPException(status_code=400, detail="Supplier name is required")
+    if not any(b["id"] == request.backlog_item_id for b in backlog_items):
+        raise HTTPException(status_code=404, detail=f"Backlog item {request.backlog_item_id} not found")
+    if request.expected_delivery_date < date.today():
+        raise HTTPException(status_code=400, detail="Expected delivery date cannot be in the past")
+
+    with purchase_orders_lock:
+        if any(po["backlog_item_id"] == request.backlog_item_id for po in purchase_orders):
+            raise HTTPException(status_code=409, detail=f"Backlog item {request.backlog_item_id} already has a purchase order")
+        po = {
+            "id": f"PO-{len(purchase_orders) + 1:04d}",
+            "backlog_item_id": request.backlog_item_id,
+            "supplier_name": supplier,
+            "quantity": request.quantity,
+            "unit_cost": request.unit_cost,
+            "expected_delivery_date": request.expected_delivery_date.isoformat(),
+            "status": "Pending",
+            "created_date": datetime.now().isoformat(timespec="seconds"),
+            "notes": (request.notes or "").strip() or None,
+        }
+        purchase_orders.append(po)
+    return po
+
+@app.get("/api/purchase-orders/{backlog_item_id}", response_model=PurchaseOrder)
+def get_purchase_order_by_backlog_item(backlog_item_id: str):
+    """Get the purchase order raised for a backlog item"""
+    po = next((po for po in purchase_orders if po["backlog_item_id"] == backlog_item_id), None)
+    if po is None:
+        raise HTTPException(status_code=404, detail=f"Purchase order for backlog item {backlog_item_id} not found")
+    return po
 
 @app.get("/api/tasks", response_model=List[Task])
 def get_tasks():

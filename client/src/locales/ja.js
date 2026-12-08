@@ -304,6 +304,36 @@ export default {
     }
   },
 
+  // Purchase Orders
+  purchaseOrder: {
+    actions: '操作',
+    create: '発注書作成',
+    view: '発注書表示',
+    createTitle: '発注書の作成',
+    viewTitle: '発注書',
+    poNumber: '発注番号',
+    backlogItem: 'バックログ項目',
+    shortage: '不足：{units}単位',
+    supplier: '仕入先',
+    supplierPlaceholder: '仕入先名',
+    quantity: '数量',
+    unitCost: '単価（USD）',
+    totalCost: '合計金額',
+    expectedDelivery: '納品予定日',
+    notes: '備考',
+    notesPlaceholder: '任意',
+    status: 'ステータス',
+    createdDate: '作成日',
+    submit: '発注書を作成',
+    submitting: '作成中...',
+    loading: '発注書を読み込み中...',
+    loadFailed: '発注書の読み込みに失敗しました',
+    createFailed: '発注書の作成に失敗しました',
+    statuses: {
+      pending: '保留中'
+    }
+  },
+
   // Reports
   reports: {
     title: '業績レポート',
