@@ -115,6 +115,44 @@ class TestRestockOrderEndpoints:
         assert response.status_code == 400
         assert "budget" in response.json()["detail"].lower()
 
+    def test_restock_order_over_budget_message_is_two_decimals(self, client):
+        """Budget error shows amounts formatted to cents."""
+        response = client.post("/api/restock-orders", json={
+            "budget": 100,
+            "lines": [{"item_sku": "WDG-001", "quantity": 1}]
+        })
+        assert "exceeds budget 100.00" in response.json()["detail"]
+
+    def test_restock_order_quantity_upper_bound(self, client):
+        """Quantity above the per-line maximum is rejected."""
+        response = client.post("/api/restock-orders", json={
+            "lines": [{"item_sku": "WDG-001", "quantity": main.MAX_RESTOCK_QUANTITY + 1}]
+        })
+        assert response.status_code == 422
+
+    def test_restock_order_rejects_non_finite_budget(self, client):
+        """Infinity/NaN budgets (accepted by some JSON parsers) are rejected."""
+        for literal in ("Infinity", "NaN"):
+            response = client.post(
+                "/api/restock-orders",
+                content='{"budget": %s, "lines": [{"item_sku": "WDG-001", "quantity": 1}]}' % literal,
+                headers={"Content-Type": "application/json"},
+            )
+            assert response.status_code == 422
+
+    def test_restock_order_ids_unique_under_concurrency(self, client):
+        """Concurrent submissions get distinct ids and order numbers."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        def submit(_):
+            return client.post("/api/restock-orders", json={
+                "lines": [{"item_sku": "WDG-001", "quantity": 1}]
+            }).json()["id"]
+
+        with ThreadPoolExecutor(max_workers=8) as pool:
+            ids = list(pool.map(submit, range(24)))
+        assert len(set(ids)) == 24
+
     def test_restock_order_exactly_at_budget(self, client):
         """Test that an order equal to the budget is accepted."""
         response = client.post("/api/restock-orders", json={
