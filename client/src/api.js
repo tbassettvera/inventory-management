@@ -2,6 +2,15 @@ import axios from 'axios'
 
 const API_BASE_URL = 'http://localhost:8001/api'
 
+// Shared query-string builder for endpoints that accept the global filter bar
+const buildFilterParams = (filters = {}) => {
+  const params = new URLSearchParams()
+  for (const key of ['warehouse', 'category', 'status', 'month']) {
+    if (filters[key] && filters[key] !== 'all') params.append(key, filters[key])
+  }
+  return params.toString()
+}
+
 export const api = {
   async getInventory(filters = {}) {
     const params = new URLSearchParams()
@@ -38,6 +47,16 @@ export const api = {
     return response.data
   },
 
+  async getQuarterlyReports(filters = {}) {
+    const response = await axios.get(`${API_BASE_URL}/reports/quarterly?${buildFilterParams(filters)}`)
+    return response.data
+  },
+
+  async getMonthlyTrends(filters = {}) {
+    const response = await axios.get(`${API_BASE_URL}/reports/monthly-trends?${buildFilterParams(filters)}`)
+    return response.data
+  },
+
   async getRestockOrders() {
     const response = await axios.get(`${API_BASE_URL}/restock-orders`)
     return response.data
@@ -48,8 +67,9 @@ export const api = {
     return response.data
   },
 
-  async getBacklog() {
-    const response = await axios.get(`${API_BASE_URL}/backlog`)
+  async getBacklog(filters = {}) {
+    const { warehouse, category } = filters
+    const response = await axios.get(`${API_BASE_URL}/backlog?${buildFilterParams({ warehouse, category })}`)
     return response.data
   },
 

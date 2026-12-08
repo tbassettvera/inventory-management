@@ -547,16 +547,8 @@ export default {
 
     const allBacklogItems = ref([])
 
-    // Filter backlog based on inventory filters
-    const backlogItems = computed(() => {
-      if (selectedLocation.value === 'all' && selectedCategory.value === 'all') {
-        return allBacklogItems.value
-      }
-
-      // Get SKUs of items that match the filters
-      const validSkus = new Set(inventoryItems.value.map(item => item.sku))
-      return allBacklogItems.value.filter(b => validSkus.has(b.item_sku))
-    })
+    // Already filtered by warehouse/category on the server
+    const backlogItems = computed(() => allBacklogItems.value)
 
     const loadData = async () => {
       try {
@@ -567,7 +559,7 @@ export default {
           api.getDashboardSummary(filters),
           api.getOrders(filters),
           api.getInventory(filters),
-          api.getBacklog()
+          api.getBacklog(filters)
         ])
 
         summary.value = summaryData
