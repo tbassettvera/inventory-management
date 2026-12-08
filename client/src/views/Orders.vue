@@ -75,6 +75,56 @@
         </div>
       </div>
     </div>
+
+    <!-- Submitted restock orders: independent of the main table's loading/error and filters -->
+    <div class="card submitted-card">
+      <div class="card-header">
+        <h3 class="card-title">{{ t('orders.submitted.title') }} ({{ submittedOrders.length }})</h3>
+      </div>
+      <div v-if="submittedLoading" class="loading">{{ t('common.loading') }}</div>
+      <div v-else-if="submittedError" class="error">{{ submittedError }}</div>
+      <div v-else-if="submittedOrders.length === 0" class="empty-state">{{ t('orders.submitted.empty') }}</div>
+      <div v-else class="table-container">
+        <table class="orders-table">
+          <thead>
+            <tr>
+              <th class="col-order-number">{{ t('orders.submitted.orderNumber') }}</th>
+              <th class="col-date">{{ t('orders.submitted.created') }}</th>
+              <th class="col-items">{{ t('orders.submitted.items') }}</th>
+              <th class="col-value">{{ t('orders.submitted.totalCost') }}</th>
+              <th class="col-date">{{ t('orders.submitted.leadTime') }}</th>
+              <th class="col-date">{{ t('orders.submitted.expectedDelivery') }}</th>
+              <th class="col-status">{{ t('orders.table.status') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr v-for="order in submittedOrders" :key="order.id">
+              <td class="col-order-number"><strong>{{ order.order_number }}</strong></td>
+              <td class="col-date">{{ formatSubmittedDate(order.created_date) }}</td>
+              <td class="col-items">
+                <details class="items-details">
+                  <summary class="items-summary">
+                    {{ t('orders.itemsCount', { count: order.lines.length }) }}
+                  </summary>
+                  <div class="items-dropdown">
+                    <div v-for="line in order.lines" :key="line.item_sku" class="item-entry">
+                      <span class="item-name">{{ line.item_name }}</span>
+                      <span class="item-meta">{{ t('orders.quantity') }}: {{ line.quantity }} @ {{ formatUsd(line.unit_cost, 2) }} = {{ formatUsd(line.line_total, 2) }}</span>
+                    </div>
+                  </div>
+                </details>
+              </td>
+              <td class="col-value"><strong>{{ formatUsd(order.total_cost, 2) }}</strong></td>
+              <td class="col-date">{{ t('restocking.days', { count: order.lead_time_days }) }}</td>
+              <td class="col-date">{{ formatSubmittedDate(order.expected_delivery) }}</td>
+              <td class="col-status">
+                <span class="badge info">{{ t('status.submitted') }}</span>
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -83,11 +133,12 @@ import { ref, onMounted, watch, computed } from 'vue'
 import { api } from '../api'
 import { useFilters } from '../composables/useFilters'
 import { useI18n } from '../composables/useI18n'
+import { formatCurrency, formatCurrencyWithDecimals } from '../utils/currency'
 
 export default {
   name: 'Orders',
   setup() {
-    const { t, currentCurrency, translateProductName, translateCustomerName } = useI18n()
+    const { t, currentCurrency, currentLocale, translateProductName, translateCustomerName } = useI18n()
 
     const currencySymbol = computed(() => {
       return currentCurrency.value === 'JPY' ? '¥' : '$'
@@ -95,6 +146,11 @@ export default {
     const loading = ref(true)
     const error = ref(null)
     const orders = ref([])
+
+    // Submitted restock orders: separate state so their failure never blocks the main table
+    const submittedOrders = ref([])
+    const submittedLoading = ref(true)
+    const submittedError = ref(null)
 
     // Use shared filters
     const {
@@ -153,7 +209,39 @@ export default {
       })
     }
 
-    onMounted(loadOrders)
+    const loadSubmittedOrders = async () => {
+      try {
+        submittedLoading.value = true
+        submittedError.value = null
+        submittedOrders.value = await api.getRestockOrders()
+      } catch (err) {
+        submittedError.value = t('orders.submitted.loadFailed')
+        console.error('Load submitted orders error:', err)
+      } finally {
+        submittedLoading.value = false
+      }
+    }
+
+    // Amounts are USD from the server; convert for display only
+    const formatUsd = (amount, decimals = 0) =>
+      decimals > 0
+        ? formatCurrencyWithDecimals(amount, currentCurrency.value, decimals)
+        : formatCurrency(amount, currentCurrency.value)
+
+    // Validate before formatting; date-only strings parse as UTC so format in UTC
+    const formatSubmittedDate = (value) => {
+      const d = new Date(value)
+      if (isNaN(d.getTime())) return '-'
+      return d.toLocaleDateString(currentLocale.value === 'ja' ? 'ja-JP' : 'en-US', {
+        year: 'numeric', month: 'short', day: 'numeric',
+        timeZone: typeof value === 'string' && value.length === 10 ? 'UTC' : undefined
+      })
+    }
+
+    onMounted(() => {
+      loadOrders()
+      loadSubmittedOrders()
+    })
 
     return {
       t,
@@ -164,6 +252,11 @@ export default {
       getOrderStatusClass,
       formatDate,
       currencySymbol,
+      submittedOrders,
+      submittedLoading,
+      submittedError,
+      formatUsd,
+      formatSubmittedDate,
       translateProductName,
       translateCustomerName
     }
@@ -201,6 +294,16 @@ export default {
 
 .col-value {
   width: 120px;
+}
+
+.submitted-card {
+  margin-top: 1.5rem;
+}
+
+.empty-state {
+  padding: 2rem;
+  text-align: center;
+  color: #64748b;
 }
 
 /* Items details styling */

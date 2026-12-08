@@ -1,10 +1,21 @@
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
 from typing import List, Optional
-from pydantic import BaseModel
+import threading
+from datetime import date, datetime, timedelta
+from pydantic import BaseModel, Field
 from mock_data import inventory_items, orders, demand_forecasts, backlog_items, spending_summary, monthly_spending, category_spending, recent_transactions, purchase_orders
 
 app = FastAPI(title="Factory Inventory Management System")
+
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(request, exc: RequestValidationError):
+    # Default handler echoes the rejected input back; for Infinity/NaN that value
+    # isn't JSON-serializable and the 422 would turn into a 500. Drop it.
+    errors = [{k: v for k, v in e.items() if k not in ("input", "ctx")} for e in exc.errors()]
+    return JSONResponse(status_code=422, content={"detail": errors})
 
 # Quarter mapping for date filtering
 QUARTER_MAP = {
@@ -89,6 +100,8 @@ class DemandForecast(BaseModel):
     forecasted_demand: int
     trend: str
     period: str
+    unit_cost: float
+    lead_time_days: int
 
 class BacklogItem(BaseModel):
     id: str
@@ -119,6 +132,45 @@ class CreatePurchaseOrderRequest(BaseModel):
     unit_cost: float
     expected_delivery_date: str
     notes: Optional[str] = None
+
+# Upper bound per line so a typo can't produce an absurd total_cost.
+MAX_RESTOCK_QUANTITY = 1_000_000
+
+class RestockLineRequest(BaseModel):
+    item_sku: str
+    quantity: int = Field(gt=0, le=MAX_RESTOCK_QUANTITY)
+
+class CreateRestockOrderRequest(BaseModel):
+    lines: List[RestockLineRequest] = Field(min_length=1)
+    budget: Optional[float] = Field(default=None, ge=0, allow_inf_nan=False)
+
+class RestockOrderLine(BaseModel):
+    item_sku: str
+    item_name: str
+    quantity: int
+    unit_cost: float
+    line_total: float
+    lead_time_days: int
+
+class RestockOrder(BaseModel):
+    id: str
+    order_number: str
+    status: str
+    created_date: str
+    lines: List[RestockOrderLine]
+    total_quantity: int
+    total_cost: float
+    lead_time_days: int
+    expected_delivery: str
+    budget: Optional[float] = None
+
+# Submitted restocking orders. Held in memory only, so they reset when the
+# server restarts. Kept separate from customer `orders` on purpose: restocking
+# is spending, not revenue, and must not inflate dashboard or report totals.
+restock_orders: list = []
+# Sync endpoints run in a thread pool; guard id assignment + append so two
+# concurrent POSTs can't read the same length and get duplicate ids.
+restock_orders_lock = threading.Lock()
 
 # API endpoints
 @app.get("/")
@@ -303,6 +355,62 @@ def get_monthly_trends():
     result = list(months.values())
     result.sort(key=lambda x: x['month'])
     return result
+
+@app.get("/api/restock-orders", response_model=List[RestockOrder])
+def get_restock_orders():
+    """Get submitted restocking orders, newest first"""
+    return list(reversed(restock_orders))
+
+@app.post("/api/restock-orders", response_model=RestockOrder, status_code=201)
+def create_restock_order(request: CreateRestockOrderRequest):
+    """Submit a restocking order for demand-forecast items"""
+    forecasts_by_sku = {f["item_sku"]: f for f in demand_forecasts}
+
+    seen_skus = set()
+    lines = []
+    for line in request.lines:
+        forecast = forecasts_by_sku.get(line.item_sku)
+        if not forecast:
+            raise HTTPException(status_code=400, detail=f"Unknown SKU: {line.item_sku}")
+        if line.item_sku in seen_skus:
+            raise HTTPException(status_code=400, detail=f"Duplicate SKU: {line.item_sku}")
+        seen_skus.add(line.item_sku)
+
+        # Price from server data only; the client never supplies a unit cost.
+        unit_cost = forecast["unit_cost"]
+        lines.append({
+            "item_sku": line.item_sku,
+            "item_name": forecast["item_name"],
+            "quantity": line.quantity,
+            "unit_cost": unit_cost,
+            "line_total": round(unit_cost * line.quantity, 2),
+            "lead_time_days": forecast["lead_time_days"],
+        })
+
+    total_cost = round(sum(l["line_total"] for l in lines), 2)
+    # Half-cent tolerance so a total that exactly equals the budget isn't
+    # rejected because of floating-point representation.
+    if request.budget is not None and total_cost > request.budget + 0.005:
+        raise HTTPException(status_code=400, detail=f"Order total {total_cost:.2f} exceeds budget {request.budget:.2f}")
+
+    # The order arrives complete only when its slowest item arrives.
+    lead_time_days = max(l["lead_time_days"] for l in lines)
+    with restock_orders_lock:
+        order_id = str(len(restock_orders) + 1)
+        order = {
+            "id": order_id,
+            "order_number": f"RST-{order_id:0>4}",
+            "status": "Submitted",
+            "created_date": datetime.now().isoformat(timespec="seconds"),
+            "lines": lines,
+            "total_quantity": sum(l["quantity"] for l in lines),
+            "total_cost": total_cost,
+            "lead_time_days": lead_time_days,
+            "expected_delivery": (date.today() + timedelta(days=lead_time_days)).isoformat(),
+            "budget": request.budget,
+        }
+        restock_orders.append(order)
+    return order
 
 if __name__ == "__main__":
     import uvicorn
