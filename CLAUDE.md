@@ -13,6 +13,9 @@ Use the Task tool with these specialized subagents for appropriate tasks:
   - Examples: Creating components, fixing reactivity issues, performance optimization, complex state management
   - **MANDATORY RULE: ANY time you need to create or significantly modify a .vue file, you MUST delegate to vue-expert**
 - **code-reviewer**: Use after writing significant code to review quality and best practices
+- **debugger**: Use for investigating runtime errors, reading stack traces, and finding root causes before fixing
+  - Examples: Python exceptions, Pydantic validation errors, API 4xx/5xx responses, unexpected test failures, browser console errors
+  - Diagnoses and suggests fixes only; apply the fix yourself (or via vue-expert for .vue files)
 - **Explore**: Use for understanding codebase structure, searching for patterns, or answering questions about how components work
 - **general-purpose**: Use for complex multi-step tasks or when other agents don't fit
 
